@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sentinel-config
+  namespace: sentinel-mcp
+data:
+  SENTINEL_REDIS_URL: "redis://sentinel-redis:6379"
+  AUTHX_BASE_URL: "http://authx-app.authx.svc.cluster.local:3000"
+  LEDGER_MCP_URL: "http://ledger-mcp:8001/mcp"
+  ACTIONS_MCP_URL: "http://actions-mcp:8002/mcp"
+  FAST_MODEL_NAME: "gpt-4o-mini"
+  FRONTIER_MODEL_NAME: "gpt-4o"
+  FALLBACK_MODEL_NAME: "claude-3-5-sonnet"

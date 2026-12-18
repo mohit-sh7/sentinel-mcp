@@ -1,0 +1,65 @@
+name: SentinelMCP CI & Kubernetes Automation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-and-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - run: uv sync --extra dev
+      - run: uv run ruff check --select E,F apps services mcp_servers scripts tests_py
+      - run: uv run pytest tests_py -v
+
+  build-and-deploy-k8s:
+    needs: test-and-eval
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/sentinel-mcp-api:${{ github.sha }},ghcr.io/${{ github.repository_owner }}/sentinel-mcp-api:latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: mcp_servers/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/sentinel-mcp-servers:${{ github.sha }},ghcr.io/${{ github.repository_owner }}/sentinel-mcp-servers:latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/ingestion_worker/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/sentinel-mcp-worker:${{ github.sha }},ghcr.io/${{ github.repository_owner }}/sentinel-mcp-worker:latest
+      - uses: azure/setup-kubectl@v4
+        if: ${{ vars.KUBE_DEPLOY_ENABLED == 'true' }}
+      - name: Apply Kubernetes manifests & verify rollout
+        if: ${{ vars.KUBE_DEPLOY_ENABLED == 'true' }}
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+        run: |
+          echo "$KUBECONFIG_B64" | base64 -d > kubeconfig
+          export KUBECONFIG="$PWD/kubeconfig"
+          kubectl apply -k infra/k8s
+          kubectl -n sentinel-mcp rollout status deployment/sentinel-api --timeout=120s
+          kubectl -n sentinel-mcp rollout status deployment/ledger-mcp --timeout=120s
+          kubectl -n sentinel-mcp rollout status deployment/actions-mcp --timeout=120s

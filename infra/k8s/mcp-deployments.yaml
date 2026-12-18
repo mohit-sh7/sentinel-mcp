@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger-mcp
+  namespace: sentinel-mcp
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ledger-mcp
+  template:
+    metadata:
+      labels:
+        app: ledger-mcp
+    spec:
+      containers:
+        - name: ledger-mcp
+          image: ghcr.io/mohit-sh7/sentinel-mcp-servers:latest
+          env:
+            - name: MCP_MODULE
+              value: "mcp_servers.ledger_mcp.server:app"
+            - name: MCP_PORT
+              value: "8001"
+          envFrom:
+            - configMapRef:
+                name: sentinel-config
+            - secretRef:
+                name: sentinel-secrets
+          ports:
+            - containerPort: 8001
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger-mcp
+  namespace: sentinel-mcp
+spec:
+  selector:
+    app: ledger-mcp
+  ports:
+    - port: 8001
+      targetPort: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: actions-mcp
+  namespace: sentinel-mcp
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: actions-mcp
+  template:
+    metadata:
+      labels:
+        app: actions-mcp
+    spec:
+      containers:
+        - name: actions-mcp
+          image: ghcr.io/mohit-sh7/sentinel-mcp-servers:latest
+          env:
+            - name: MCP_MODULE
+              value: "mcp_servers.actions_mcp.server:app"
+            - name: MCP_PORT
+              value: "8002"
+          envFrom:
+            - configMapRef:
+                name: sentinel-config
+            - secretRef:
+                name: sentinel-secrets
+          ports:
+            - containerPort: 8002
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: actions-mcp
+  namespace: sentinel-mcp
+spec:
+  selector:
+    app: actions-mcp
+  ports:
+    - port: 8002
+      targetPort: 8002

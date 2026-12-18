@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sentinel-postgres
+  namespace: sentinel-mcp
+spec:
+  serviceName: sentinel-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentinel-postgres
+  template:
+    metadata:
+      labels:
+        app: sentinel-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: sentinel
+            - name: POSTGRES_DB
+              value: sentinel_mcp
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sentinel-secrets
+                  key: POSTGRES_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "sentinel", "-d", "sentinel_mcp"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sentinel-postgres
+  namespace: sentinel-mcp
+spec:
+  selector:
+    app: sentinel-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

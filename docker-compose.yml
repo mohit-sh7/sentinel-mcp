@@ -1,0 +1,117 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: sentinel-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sentinel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sentinel_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-sentinel_mcp}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sentinel} -d ${POSTGRES_DB:-sentinel_mcp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: sentinel-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SENTINEL_DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:-sentinel_dev_password}@postgres:5432/${POSTGRES_DB:-sentinel_mcp}
+      SENTINEL_REDIS_URL: redis://redis:6379
+      AUTHX_JWT_SECRET: ${AUTHX_JWT_SECRET:-test_access_secret_32_bytes_minimum_value}
+      MCP_TOKEN_SECRET: ${MCP_TOKEN_SECRET:-test_access_secret_32_bytes_minimum_value}
+      AUTHX_BASE_URL: ${AUTHX_BASE_URL:-http://host.docker.internal:3000}
+      LEDGER_MCP_URL: http://ledger-mcp:8001/mcp
+      ACTIONS_MCP_URL: http://actions-mcp:8002/mcp
+
+  nginx-lb:
+    image: nginx:1.27-alpine
+    container_name: sentinel-nginx-lb
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${GATEWAY_PORT:-8000}:80"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+
+  ledger-mcp:
+    build:
+      context: .
+      dockerfile: mcp_servers/Dockerfile
+      args:
+        MCP_MODULE: mcp_servers.ledger_mcp.server:app
+        MCP_PORT: 8001
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${LEDGER_MCP_PORT:-8001}:8001"
+    environment:
+      SENTINEL_DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:-sentinel_dev_password}@postgres:5432/${POSTGRES_DB:-sentinel_mcp}
+      AUTHX_JWT_SECRET: ${AUTHX_JWT_SECRET:-test_access_secret_32_bytes_minimum_value}
+      MCP_TOKEN_SECRET: ${MCP_TOKEN_SECRET:-test_access_secret_32_bytes_minimum_value}
+
+  actions-mcp:
+    build:
+      context: .
+      dockerfile: mcp_servers/Dockerfile
+      args:
+        MCP_MODULE: mcp_servers.actions_mcp.server:app
+        MCP_PORT: 8002
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${ACTIONS_MCP_PORT:-8002}:8002"
+    environment:
+      SENTINEL_DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:-sentinel_dev_password}@postgres:5432/${POSTGRES_DB:-sentinel_mcp}
+      AUTHX_JWT_SECRET: ${AUTHX_JWT_SECRET:-test_access_secret_32_bytes_minimum_value}
+      MCP_TOKEN_SECRET: ${MCP_TOKEN_SECRET:-test_access_secret_32_bytes_minimum_value}
+
+  ingestion-worker:
+    build:
+      context: .
+      dockerfile: services/ingestion_worker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SENTINEL_DATABASE_URL: postgresql://${POSTGRES_USER:-sentinel}:${POSTGRES_PASSWORD:-sentinel_dev_password}@postgres:5432/${POSTGRES_DB:-sentinel_mcp}
+      SENTINEL_REDIS_URL: redis://redis:6379
+
+volumes:
+  postgres_data:
+  redis_data:
