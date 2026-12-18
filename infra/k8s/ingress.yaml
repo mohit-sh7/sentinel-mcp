@@ -13,13 +13,20 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: api.sentinel.local
+    - host: sentinel.local
       http:
         paths:
-          - path: /
+          - path: /api
             pathType: Prefix
             backend:
               service:
                 name: sentinel-api
                 port:
                   number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sentinel-web
+                port:
+                  number: 80

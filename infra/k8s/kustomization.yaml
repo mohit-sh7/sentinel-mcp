@@ -9,4 +9,5 @@ resources:
   - api-deployment.yaml
   - mcp-deployments.yaml
   - worker-deployment.yaml
+  - web-deployment.yaml
   - ingress.yaml
