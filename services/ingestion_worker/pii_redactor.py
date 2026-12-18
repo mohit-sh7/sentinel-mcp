@@ -1,6 +1,7 @@
 """Pre-storage PII redaction using Microsoft Presidio with deterministic fallback."""
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -20,10 +21,15 @@ class RedactionResult:
 
 
 class PiiRedactor:
-    def __init__(self, use_presidio: bool = True) -> None:
+    def __init__(self, use_presidio: bool | None = None) -> None:
         self._analyzer = None
         self._anonymizer = None
-        if use_presidio:
+        enabled = (
+            use_presidio
+            if use_presidio is not None
+            else os.getenv("ENABLE_PRESIDIO_SPACY", "false").lower() == "true"
+        )
+        if enabled:
             try:
                 from presidio_analyzer import AnalyzerEngine
                 from presidio_anonymizer import AnonymizerEngine
